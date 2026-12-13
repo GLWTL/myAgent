@@ -1,8 +1,4 @@
-"""Minimal but real Enterprise RAG example.
-
-Import: python -m src.rag_example --ingest
-Query:  python -m src.rag_example "What is agentic AI?"
-"""
+"""Import and retrieve ERP and system knowledge with Milvus."""
 import argparse
 import os
 import pathlib
@@ -13,13 +9,16 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_milvus import Milvus
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-from .config import get_chat, get_embeddings, to_text
+from .model_config import get_chat, get_embeddings, to_text
 
-DATA_DIR = pathlib.Path(__file__).resolve().parent.parent / "data"#定位到项目里的 `data` 文件夹，用来放 md 知识库文件
+DATA_DIR = pathlib.Path(__file__).resolve().parent.parent / "data"  #定位到项目里的 `data` 文件夹，用来放 md 知识库文件
+# Keep the chunk IDs of the handbook published under its original filename.
+LEGACY_DOCUMENT_KEYS = {"handbook/业务操作手册.md": "handbook/字典管理知识库.md"}
 
 
-def _load_docs():#下划线开头代表**内部私有函数，只给本文件里面别的函数调用**，外部不直接调用。作用：加载文档
-    texts, metas = [], []#新建两个空列表，`texts`：存放文档正文内容。`metas`：存放对应文档的元信息（文件名、路径）
+# 导入知识库时读取本地 Markdown 文件和来源信息。
+def _load_docs():
+    texts, metas = [], []  #新建两个空列表，`texts`：存放文档正文内容。`metas`：存放对应文档的元信息（文件名、路径）
     for path in sorted(DATA_DIR.rglob("*.md")):
         texts.append(path.read_text(encoding="utf-8"))
         metas.append({"source": path.name, "path": path.relative_to(DATA_DIR).as_posix()})
@@ -28,7 +27,7 @@ def _load_docs():#下划线开头代表**内部私有函数，只给本文件里
     return texts, metas
 
 
-def _milvus_store():#**创建并返回一个 Milvus 向量库对象**，给入库、检索使用。
+def _milvus_store():  #**创建并返回一个 Milvus 向量库对象**，给入库、检索使用。
     return Milvus(
         embedding_function=get_embeddings(),
         collection_name=os.getenv("MILVUS_COLLECTION", "handbook"),
@@ -39,14 +38,16 @@ def _milvus_store():#**创建并返回一个 Milvus 向量库对象**，给入�
     )
 
 
-def ingest_handbook():#知识库初始化 / 更新的流程，后续如果修改、新增 md 文件，**重新跑一次这个函数**，就会用 upsert 覆盖更新对应的向量。
+# 知识库维护命令 --ingest 使用，向 Milvus 写入或更新文档分块。
+def ingest_knowledge_base():  #知识库初始化 / 更新的流程，后续如果修改、新增 md 文件，**重新跑一次这个函数**，就会用 upsert 覆盖更新对应的向量。
     texts, metas = _load_docs()
     splitter = RecursiveCharacterTextSplitter(chunk_size=800, chunk_overlap=120)
     docs, ids = [], []
     for text, metadata in zip(texts, metas, strict=True):
         chunks = splitter.create_documents([text], metadatas=[metadata])
+        document_key = LEGACY_DOCUMENT_KEYS.get(metadata["path"], metadata["path"])
         for index, chunk in enumerate(chunks):
-            key = f"{metadata['path']}:{index}"
+            key = f"{document_key}:{index}"
             ids.append(sha256(key.encode("utf-8")).hexdigest())
             docs.append(chunk)
     if not docs:
@@ -59,15 +60,17 @@ def ingest_handbook():#知识库初始化 / 更新的流程，后续如果修改
     return len(docs)
 
 
-@lru_cache(maxsize=1)#从 Milvus 里面查数据（提问时自动跑）
+# 共用检索器，由 Agent 的知识库工具和内置网页的 /rag 调用。
+@lru_cache(maxsize=1)
 def build_retriever(k: int = 4):
     store = _milvus_store()
     if store.col is None:
-        raise RuntimeError("Milvus collection is missing. Run python -m src.rag_example --ingest first.")
+        raise RuntimeError("Milvus collection is missing. Run python -m src.knowledge_base --ingest first.")
     return store.as_retriever(search_kwargs={"k": k})
 
 
-PROMPT = ChatPromptTemplate.from_messages(#最下面三段当前工作用不到***************************************************************************************
+# 内置聊天页的 /rag 接口使用这一模板，根据检索结果生成带来源的回答。
+PROMPT = ChatPromptTemplate.from_messages(
     [
         (
             "system",
@@ -81,7 +84,8 @@ PROMPT = ChatPromptTemplate.from_messages(#最下面三段当前工作用不到*
 )
 
 
-def answer(question: str) -> str:
+# 内置网页的 /rag 接口和知识库命令行共用，检索后生成整段回答。
+def answer_from_knowledge_base(question: str) -> str:
     retriever = build_retriever()
     docs = retriever.invoke(question)
     context = "\n\n".join(f"[{d.metadata.get('source')}]\n{d.page_content}" for d in docs)
@@ -89,13 +93,14 @@ def answer(question: str) -> str:
     return to_text(chain.invoke({"context": context, "question": question}).content)
 
 
+# 命令行入口，支持 --ingest 导入文档，也支持直接输入问题。
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Import or query the Milvus handbook.")
+    parser = argparse.ArgumentParser(description="Import or query the ERP knowledge base.")
     parser.add_argument("--ingest", action="store_true", help="Import Markdown chunks into Milvus.")
     parser.add_argument("question", nargs="*")
     args = parser.parse_args()
     if args.ingest:
-        print(f"Imported {ingest_handbook()} chunks into Milvus.")
+        print(f"Imported {ingest_knowledge_base()} chunks into Milvus.")
     else:
-        question = " ".join(args.question) or "What is agentic AI and how is it different from a chatbot?"
-        print(answer(question))
+        question = " ".join(args.question) or "ERP 中如何估算订单缺货量？"
+        print(answer_from_knowledge_base(question))

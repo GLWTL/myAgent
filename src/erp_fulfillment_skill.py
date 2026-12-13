@@ -10,10 +10,12 @@ from .erp_tools import build_erp_tools
 SKILL_FILE = Path(__file__).resolve().parent.parent / "skills" / "erp-order-fulfillment" / "SKILL.md"
 
 
+# Agent 构建时加载 ERP 履约 Skill 的规则。
 def fulfillment_instructions() -> str:
     return SKILL_FILE.read_text(encoding="utf-8").split("---", 2)[2].strip()
 
 
+# Agent 构建时注册 ERP 履约查询和仓库库存工具。
 def build_fulfillment_tools(authorization: str | None, tenant_id: str | None):
     query_order, query_stock = build_erp_tools(authorization, tenant_id)
 

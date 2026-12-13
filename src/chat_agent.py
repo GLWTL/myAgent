@@ -1,11 +1,4 @@
-"""A tiny but real LangGraph agent.
-
-A ReAct-style agent that can call a `search_handbook` tool (backed by the RAG
-retriever) to ground its answers. This is the multi-agent / tool-use starting
-point you can extend into supervisors, multi-step workflows, and MCP tools.
-
-Run:  python -m src.agent_example "Compare enterprise RAG vs simple Q&A using the handbook"
-"""
+"""ERP chat agent with business tools, knowledge retrieval and conversation history."""
 import os
 import sys
 
@@ -15,17 +8,17 @@ from langchain_core.messages import AIMessageChunk
 from langchain_core.tools import tool
 from langgraph.prebuilt import create_react_agent
 
-from .config import get_chat, to_text
+from .model_config import get_chat, to_text
 from .erp_fulfillment_skill import build_fulfillment_tools, fulfillment_instructions
-from .rag_example import build_retriever
+from .knowledge_base import build_retriever
 
 
 @tool
-def search_handbook(query: str) -> str:
+def search_knowledge_base(query: str) -> str:
     """Search the myAgent knowledge base for information relevant to the query."""
     retriever = build_retriever()
     docs = retriever.invoke(query)
-    return "\n\n".join(f"[{d.metadata.get('source')}] {d.page_content}" for d in docs) or "No results found."#     检索知识库 
+    return "\n\n".join(f"[{d.metadata.get('source')}] {d.page_content}" for d in docs) or "No results found."  #     检索知识库
 
 
 def _query_dict_type_exists(
@@ -82,8 +75,8 @@ def build_check_dict_type_tool(authorization: str | None, tenant_id: str | None)
     return check_dict_type_exists
 
 
-SYSTEM = (
-    "You are myAgent, a helpful work assistant. Use the search_handbook tool to ground "
+SYSTEM_PROMPT = (
+    "You are myAgent, a helpful work assistant. Use the search_knowledge_base tool to ground "
     "your answers in the knowledge base whenever relevant. Be concise and cite sources. "
     "Use check_dict_type_exists when the user asks whether a dictionary type currently "
     "exists in the business system. Treat its result as live data. "
@@ -95,22 +88,25 @@ SYSTEM = (
 )
 
 
+# 网页单轮问答和 Spring Boot 流式聊天共用的 Agent 构建方法。
 def _build_agent(authorization: str | None = None, tenant_id: str | None = None):
     tools = [
-        search_handbook,
+        search_knowledge_base,
         build_check_dict_type_tool(authorization, tenant_id),
         *build_fulfillment_tools(authorization, tenant_id),
     ]
-    return create_react_agent(get_chat(), tools, prompt=f"{SYSTEM}\n\n{fulfillment_instructions()}")
+    return create_react_agent(get_chat(), tools, prompt=f"{SYSTEM_PROMPT}\n\n{fulfillment_instructions()}")
 
 
-def run(question: str, authorization: str | None = None, tenant_id: str | None = None) -> str:
+# 内置网页的 /agent 接口和命令行共用，等待完整回答后一次返回。
+def run_agent(question: str, authorization: str | None = None, tenant_id: str | None = None) -> str:
     agent = _build_agent(authorization, tenant_id)
     result = agent.invoke({"messages": [("user", question)]})
-    return to_text(result["messages"][-1].content)                                                  #独立测试接口，这里用不到
+    return to_text(result["messages"][-1].content)
 
 
-def stream(
+# 主链路使用的流式执行方法，接收最近的对话历史。
+def stream_agent(
     question: str,
     authorization: str | None = None,
     tenant_id: str | None = None,
@@ -127,8 +123,7 @@ def stream(
                 yield content
 
 
+# 用 python -m src.chat_agent 在命令行执行一次 Agent 问答。
 if __name__ == "__main__":
-    q = " ".join(sys.argv[1:]) or "Using the handbook, explain how MCP helps connect AI to tools."
-    print(run(q))
-#本地命令行测试，只调用 `run()`，和流式没关系
-#只有在终端直接跑 `python -m src.agent_example "xxx"` 才会执行；Java 调用流式接口的时候，                     这段完全不跑。
+    question = " ".join(sys.argv[1:]) or "什么是 ERP 订单履约？"
+    print(run_agent(question))

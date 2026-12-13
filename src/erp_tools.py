@@ -7,6 +7,7 @@ import httpx
 from langchain_core.tools import tool
 
 
+# Agent 的 ERP 查询封装，按每次请求传入的身份调用芋道接口。
 def build_erp_tools(authorization: str | None, tenant_id: str | None):
     base_url = os.getenv("SPRING_BASE_URL", "http://127.0.0.1:48080").rstrip("/")
     primary_warehouse = os.getenv("ERP_PRIMARY_WAREHOUSE", "演示仓库").strip()

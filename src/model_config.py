@@ -10,6 +10,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
+# 流式 Agent、普通 Agent 和 RAG 问答共用的对话模型配置。
 def get_chat(temperature: float = 0.3):
     provider = os.getenv("LLM_PROVIDER", "google").lower()
     model = os.getenv("LLM_MODEL")
@@ -23,7 +24,7 @@ def get_chat(temperature: float = 0.3):
         from langchain_anthropic import ChatAnthropic
         return ChatAnthropic(model=model or "claude-3-5-sonnet-latest", temperature=temperature)
     if provider == "deepseek":
-        from langchain_openai import ChatOpenAI#导入 LangChain 的 ChatOpenAI，因为 DeepSeek 兼容 OpenAI 接口格式，直接复用这个类调用。
+        from langchain_openai import ChatOpenAI  #导入 LangChain 的 ChatOpenAI，因为 DeepSeek 兼容 OpenAI 接口格式，直接复用这个类调用。
         return ChatOpenAI(
             model=model or "deepseek-chat",
             api_key=os.environ["DEEPSEEK_API_KEY"],
@@ -43,7 +44,7 @@ def get_chat(temperature: float = 0.3):
     )
 
 
-def to_text(content) -> str:#统一清洗大模型返回内容，抹平不同模型返回格式的差异，输出纯文字。
+def to_text(content) -> str:  #统一清洗大模型返回内容，抹平不同模型返回格式的差异，输出纯文字。
     """Normalise an LLM message `.content` (str, or a list of content parts) to plain text."""
     if isinstance(content, str):
         return content
@@ -58,6 +59,7 @@ def to_text(content) -> str:#统一清洗大模型返回内容，抹平不同模
     return str(content)
 
 
+# 知识库入库和查询共用的向量模型配置。
 def get_embeddings():
     # Anthropic has no embeddings API, so embeddings default to Google.
     provider = os.getenv("EMBED_PROVIDER", "google").lower()
