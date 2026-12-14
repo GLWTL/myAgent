@@ -2,6 +2,8 @@
 
 面向 ERP 订单和库存查询的对话助手。输入销售单号即可查询待出库量和仓库账面库存。当前仓缺货时，助手先报告缺口，等用户确认后再查备用仓，估算补缺后的剩余库存。
 
+配套的 Java 后端、Vue 3 聊天验证台和 ERP 演示 SQL 见 [芋道二次开发项目](https://github.com/GLWTL/ruoyi-vue-pro/tree/myagent-erp)。
+
 ## 演示
 
 1. 在芋道聊天验证台登录，发送「DEMO-SO-002 在演示仓库够发吗？」。
@@ -55,5 +57,3 @@ python -m uvicorn src.app:app --host 127.0.0.1 --port 8000
 ## 项目来源
 
 Python 基础代码来自 [AgenticX Starter](https://useagenticx.com)，ERP 后端基于 [ruoyi-vue-pro](https://github.com/YunaiV/ruoyi-vue-pro)。本仓库保留原有的 [MIT 许可证](./LICENSE)。
-
-配套的 Java 后端、Vue 3 聊天验证台和 ERP 演示 SQL 见 [芋道二次开发项目](https://github.com/GLWTL/ruoyi-vue-pro/tree/myagent-erp)。
