@@ -55,3 +55,5 @@ python -m uvicorn src.app:app --host 127.0.0.1 --port 8000
 ## 项目来源
 
 Python 基础代码来自 [AgenticX Starter](https://useagenticx.com)，ERP 后端基于 [ruoyi-vue-pro](https://github.com/YunaiV/ruoyi-vue-pro)。本仓库保留原有的 [MIT 许可证](./LICENSE)。
+
+配套的 Java 后端、Vue 3 聊天验证台和 ERP 演示 SQL 见 [芋道二次开发项目](https://github.com/GLWTL/ruoyi-vue-pro/tree/myagent-erp)。
