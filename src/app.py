@@ -23,8 +23,8 @@ class Query(BaseModel):
 
 
 class HistoryMessage(BaseModel):
-    role: Literal["user", "assistant"]
-    content: str = Field(min_length=1)
+    role: Literal["user", "assistant"]#限制只能是 `user` 或者 `assistant`，别的值直接校验报错
+    content: str = Field(min_length=1)#内容字符串最短长度为 1，不能是空串
 
 
 # 主链路请求体，由 Spring Boot 转发当前消息和可选历史。
@@ -113,3 +113,11 @@ def stream_chat(q: AgentChatRequest, request: Request):
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+#history=history
+#从 **Pydantic 模型对象列表 `list[HistoryMessage]`** → 转换成 **元组列表 `list[tuple]`**。
+#- 转换前：每个元素是对象，要 `.role`、`.content` 取值
+#- 转换后：每个元素是 `(role, content)` 元组，刚好适配下游 agent 组装消息的写法
+#然后把这个转换完成的元组列表，通过 `history=history` 传给 `stream_agent`。
+
