@@ -34,8 +34,8 @@ def _milvus_store():  #**创建并返回一个 Milvus 向量库对象**，给入
         connection_args={"uri": os.getenv("MILVUS_URI", "http://127.0.0.1:19530")},
         auto_id=False,
         consistency_level="Strong",
-        index_params={"index_type": "AUTOINDEX", "metric_type": "COSINE", "params": {}},
-    )
+        index_params={"index_type": "AUTOINDEX", "metric_type": "COSINE", "params": {}},#自动选择索引；使用余弦相似度计算向量距离；不额外配置索引参数。
+    )#它是 LangChain 对 Milvus 向量数据库的封装
 
 
 # 知识库维护命令 --ingest 使用，向 Milvus 写入或更新文档分块。
@@ -61,8 +61,8 @@ def ingest_knowledge_base():  #知识库初始化 / 更新的流程，后续如�
 
 
 # 共用检索器，由 Agent 的知识库工具和内置网页的 /rag 调用。
-@lru_cache(maxsize=1)
-def build_retriever(k: int = 4):
+@lru_cache(maxsize=1)#只存一份，避免反复创建检索器
+def build_retriever(k: int = 4):#取出相似度最高的 4 个片段。
     store = _milvus_store()
     if store.col is None:
         raise RuntimeError("Milvus collection is missing. Run python -m src.knowledge_base --ingest first.")

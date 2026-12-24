@@ -17,7 +17,7 @@ def fulfillment_instructions() -> str:
 
 # Agent 构建时注册 ERP 履约查询和仓库库存工具。
 def build_fulfillment_tools(authorization: str | None, tenant_id: str | None):
-    query_order, query_stock = build_erp_tools(authorization, tenant_id)
+    query_order, query_stock, list_orders = build_erp_tools(authorization, tenant_id)
 
     @tool
     def check_erp_order_fulfillment(
@@ -36,7 +36,16 @@ def build_fulfillment_tools(authorization: str | None, tenant_id: str | None):
             return order
 
         status = order["status"]
-        result = {**order, "status_name": {10: "未审核", 20: "已审核"}.get(status)}
+        result = {
+            "found": True,
+            "order_no": order["order_no"],
+            "status": status,
+            "status_name": {10: "未审核", 20: "已审核"}.get(status),
+            "items": [
+                {field: value for field, value in item.items() if field != "item_id"}
+                for item in order["items"]
+            ],
+        }
         if not include_stock:
             return result
 
@@ -56,4 +65,4 @@ def build_fulfillment_tools(authorization: str | None, tenant_id: str | None):
             result["stocks"].append({**stock, "product_id": product_id})
         return result
 
-    return [check_erp_order_fulfillment, query_stock]
+    return [check_erp_order_fulfillment, query_stock, list_orders]

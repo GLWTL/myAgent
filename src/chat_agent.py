@@ -11,6 +11,7 @@ from langgraph.prebuilt import create_react_agent
 from .model_config import get_chat, to_text
 from .erp_fulfillment_skill import build_fulfillment_tools, fulfillment_instructions
 from .knowledge_base import build_retriever
+from .erp_order_quantity import build_order_quantity_tool, confirm_order_quantity_change
 
 
 @tool
@@ -83,23 +84,32 @@ SYSTEM_PROMPT = (
     "Use prior conversation messages only when relevant to the current request. "
     "Resolve references such as the same order from history, prefer explicitly supplied "
     "details in the latest request, and query tools again for current business data. "
+    "For an explicit request to change ordered quantity use preview_erp_order_quantity_change. "
+    "Show the order number, product name and old/new quantities. Hide internal product and item IDs in these replies. "
+    "Tell the user to reply 确定 or 取消. Never guess missing identifiers or claim that a preview changed an order. "
     "Always identify yourself only as myAgent. Reply in Simplified Chinese by default, "
     "unless the user explicitly asks for another language."
 )
 
 
 # 网页单轮问答和 Spring Boot 流式聊天共用的 Agent 构建方法。
-def _build_agent(authorization: str | None = None, tenant_id: str | None = None):
+def _build_agent(
+    authorization: str | None = None, tenant_id: str | None = None, conversation_id: int | None = None
+):
     tools = [
         search_knowledge_base,
         build_check_dict_type_tool(authorization, tenant_id),
         *build_fulfillment_tools(authorization, tenant_id),
+        build_order_quantity_tool(authorization, tenant_id, conversation_id),
     ]
     return create_react_agent(get_chat(), tools, prompt=f"{SYSTEM_PROMPT}\n\n{fulfillment_instructions()}")
 
 
 # 内置网页的 /agent 接口和命令行共用，等待完整回答后一次返回。
 def run_agent(question: str, authorization: str | None = None, tenant_id: str | None = None) -> str:
+    confirmed = confirm_order_quantity_change(question, authorization, tenant_id, None)
+    if confirmed is not None:
+        return confirmed
     agent = _build_agent(authorization, tenant_id)
     result = agent.invoke({"messages": [("user", question)]})
     return to_text(result["messages"][-1].content)
@@ -112,18 +122,27 @@ def stream_agent(
     tenant_id: str | None = None,
     *,
     history: list[tuple[str, str]] | None = None,
+    conversation_id: int | None = None,
 ):
     """Yield the final model answer as it is generated, for an SSE endpoint."""
-    agent = _build_agent(authorization, tenant_id)
+    confirmed = confirm_order_quantity_change(question, authorization, tenant_id, conversation_id)
+    if confirmed is not None:
+        yield confirmed
+        return
+    agent = _build_agent(authorization, tenant_id, conversation_id)
     messages = [*(history or []), ("user", question)]
     for chunk, _metadata in agent.stream({"messages": messages}, stream_mode="messages"):
         if isinstance(chunk, AIMessageChunk):
             content = to_text(chunk.content)
             if content:
                 yield content
+#`*` 在这里是列表解包。
+#`[*(history or []), ("user", question)]`
+#- `history or []`：history 是 None 就换成空列表
+#- `*history`：把列表里面每一个元组拿出来，摊开放进新列表，不是把 history 整个列表当成一个元素
+#- 后面再追加 `("user", question)`
 
-
-# 用 python -m src.chat_agent 在命令行执行一次 Agent 问答。
+# 用 python -m src.chat_agent 在命令行执行一次 Agent 问答。主链路没用
 if __name__ == "__main__":
     question = " ".join(sys.argv[1:]) or "什么是 ERP 订单履约？"
     print(run_agent(question))

@@ -101,18 +101,26 @@ def stream_chat(q: AgentChatRequest, request: Request):
 
     def events():
         try:
-            for content in stream_agent(q.content, authorization, tenant_id, history=history):
-                yield _sse_event({"type": "delta", "content": content})
-            yield _sse_event({"type": "done", "conversationId": q.conversationId})
+            contents = stream_agent(
+                q.content, authorization, tenant_id, history=history, conversation_id=q.conversationId
+            )
+            for content in contents:
+                yield _sse_event({"type": "delta", "content": content})#增量内容，一段段吐出信息
+            yield _sse_event({"type": "done", "conversationId": q.conversationId})#发送结束标记
         except Exception:
-            logger.exception("Agent stream failed")
-            yield _sse_event({"type": "error", "message": "Agent processing failed."})
-
+            logger.exception("Agent stream failed")#打印错误日志，自动带上报错堆栈，方便排查。
+            yield _sse_event({"type": "error", "message": "Agent processing failed."})#推送错误标记给 Java，告诉前端 / 后端：处理失败。
+#**判断 `delta / done / error` 以及决定显示什么内容，主要写在前端**。
     return StreamingResponse(
-        events(),
-        media_type="text/event-stream",
+        events(),#不断迭代它，拿到每一段 yield 出来的 SSE 文本，立刻往外发
+        media_type="text/event-stream",#声明响应类型是 SSE 流。和 Java 代码里 .accept(MediaType.TEXT_EVENT_STREAM) 对应，双方协商使用 SSE 协议
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+#StreamingResponse 就是FastAPI 内置流式响应对象，用来持续推送数据，不是一次性返回全部内容
+#headers={...} 返回给 Java 的响应头
+#Cache-Control: no-cache：禁止浏览器 / 客户端缓存这条流，防止拿旧数据
+#X-Accel-Buffering: no：Nginx 专用。关闭 Nginx 缓冲，不然 Nginx 会攒一堆消息一起发，流式打字机效果失效
+
 
 
 #history=history
