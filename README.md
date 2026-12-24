@@ -1,16 +1,37 @@
 # myAgent · ERP 订单履约助手
 
-面向 ERP 订单和库存查询的对话助手。输入销售单号即可查询待出库量和仓库账面库存。当前仓缺货时，助手先报告缺口，等用户确认后再查备用仓，估算补缺后的剩余库存。
+myAgent 是一个 ERP 对话助手，可查询销售订单、核对仓库库存，也能从业务手册中查找业务规则。对未审核订单，助手可以预览订购量修改，并在用户确认后提交。
 
-配套的 Java 后端、Vue 3 聊天验证台和 ERP 演示 SQL 见 [芋道二次开发项目](https://github.com/GLWTL/ruoyi-vue-pro/tree/myagent-erp)。
+配套的 Spring Boot 后端、Vue 3 聊天页和 ERP 演示 SQL 见 [芋道二次开发项目](https://github.com/GLWTL/ruoyi-vue-pro/tree/myagent-erp)。
+
+## 功能
+
+| 功能 | 示例 |
+| --- | --- |
+| 查销售订单 | 「有哪些销售订单？」分页列出订单，同一订单里的重复商品名合并展示 |
+| 查订单明细 | 「查 DEMO-SO-002 的明细」查看商品、订购量和出库进度 |
+| 批量核查库存 | 「全部订单都够发吗？」按商品汇总多张订单的待出库量，同一份库存只计算一次 |
+| 查备用仓补缺 | 主仓缺货时先询问，收到确认后再查备用仓，估算补缺后是否仍有缺口 |
+| 修改订购量 | 指定未审核订单、商品和目标数量，核对预览后回复「确定」或「取消」 |
+| 查询业务规则 | 「如何判断订单是否够发？」从 Markdown 业务手册检索相关说明 |
+
+ERP 查询和修改沿用当前账号的登录身份与租户权限。库存核查使用 ERP 账面库存，补缺结果是估算。修改订购量由 Java 校验审核状态、权限和原数量，并重新计算订单金额。
 
 ## 演示
 
-1. 在芋道聊天验证台登录，发送「DEMO-SO-002 在演示仓库够发吗？」。
-2. 助手查到待出库 6 件、演示仓库账面库存 3 件，询问是否查备用仓。
-3. 回复「查」。备用仓账面有 8 件，补足 3 件后预计剩 5 件。
+### 查缺货并核对备用仓
 
-上述数字以配套 ERP 演示数据为例。助手使用当前登录用户和租户的权限查询实时数据，供货结果按账面库存估算。
+1. 在 myAgent 聊天页登录，发送「DEMO-SO-002 在演示仓库够发吗？」
+2. 助手查到待出库 6 件、演示仓账面库存 3 件，询问是否查备用仓
+3. 回复「查」。在初始演示数据中，备用仓有 8 件，补足 3 件后预计剩 5 件
+
+### 修改未审核订单的订购量
+
+1. 在 ERP 中准备一张未审核的销售订单
+2. 在聊天页发送「把订单 <订单号> 的 <商品名> 订购量改为 2 件」
+3. 核对助手展示的原数量和目标数量，在同一会话回复「确定」或「取消」
+
+此操作需要配套 Java 后端提供 `PUT /admin-api/erp/sale-order/update-item-quantity`，登录账号需要销售订单查询和修改权限。
 
 ## 项目结构
 
@@ -20,14 +41,15 @@
 | `src/chat_agent.py` | LangGraph 会话、工具注册和回复生成 |
 | `src/model_config.py` | 聊天模型与向量模型配置 |
 | `src/knowledge_base.py` | Markdown 知识库导入和 Milvus 检索 |
-| `src/erp_tools.py` | 调用芋道 ERP 的只读查询接口 |
+| `src/erp_tools.py` | ERP 订单列表、明细和仓库库存查询 |
 | `src/erp_fulfillment_skill.py` | 履约查询协调和 Skill 加载 |
-| `skills/erp-order-fulfillment/SKILL.md` | 缺货确认、分仓补缺和回复规则 |
+| `src/erp_order_quantity.py` | 订购量预览、确认以及调用 Java 修改接口 |
+| `skills/erp-order-fulfillment/SKILL.md` | 订单分页、跨订单汇总、缺货与备用仓补缺规则 |
 | `data/handbook/业务操作手册.md` | 系统字典与 ERP 业务说明 |
 
 ## 本机启动
 
-准备 Python 3.12、可访问的 Milvus 实例和模型 API Key。完整 ERP 演示还需要配套的芋道 Java 服务、Vue 聊天验证台，以及 MySQL 中的 ERP 演示数据。Python 使用当前请求转发的登录令牌和租户 ID 查询 ERP。
+准备 Python 3.12、可访问的 Milvus 实例和模型 API Key。完整 ERP 演示还需要配套的芋道 Java 服务、Vue 聊天页，以及 MySQL 中的 ERP 演示数据。
 
 在项目根目录安装依赖：
 
@@ -52,7 +74,7 @@ python -m src.knowledge_base --ingest
 python -m uvicorn src.app:app --host 127.0.0.1 --port 8000
 ```
 
-访问 `http://127.0.0.1:8000/health` 检查服务是否启动。修改手册后，重新执行导入命令更新 Milvus。
+访问 [健康检查](http://127.0.0.1:8000/health) 确认服务启动。修改手册后，重新执行导入命令更新 Milvus。
 
 ## 项目来源
 
