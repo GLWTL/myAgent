@@ -16,7 +16,9 @@ def fulfillment_instructions() -> str:
 
 
 # Agent 构建时注册 ERP 履约查询和仓库库存工具。
-def build_fulfillment_tools(authorization: str | None, tenant_id: str | None):
+def build_fulfillment_tools(
+    authorization: str | None, tenant_id: str | None, *, order_numbers: tuple[str, ...] = ()
+):
     query_order, query_stock, list_orders = build_erp_tools(authorization, tenant_id)
 
     @tool
@@ -31,6 +33,8 @@ def build_fulfillment_tools(authorization: str | None, tenant_id: str | None):
         For a confirmed backup check, pass the short products in stock_product_ids.
         Without this filter, fetch stock for all products in the order.
         """
+        if order_numbers and order_no.strip().upper() not in order_numbers:
+            return {"error": "请使用本轮截图核验通过的订单号。"}
         order = query_order.invoke({"order_no": order_no})
         if not order.get("found"):
             return order
@@ -65,4 +69,6 @@ def build_fulfillment_tools(authorization: str | None, tenant_id: str | None):
             result["stocks"].append({**stock, "product_id": product_id})
         return result
 
+    if order_numbers:
+        return [check_erp_order_fulfillment, query_stock]
     return [check_erp_order_fulfillment, query_stock, list_orders]

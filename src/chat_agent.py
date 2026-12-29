@@ -94,15 +94,26 @@ SYSTEM_PROMPT = (
 
 # 网页单轮问答和 Spring Boot 流式聊天共用的 Agent 构建方法。
 def _build_agent(
-    authorization: str | None = None, tenant_id: str | None = None, conversation_id: int | None = None
+    authorization: str | None = None, tenant_id: str | None = None, conversation_id: int | None = None,
+    screenshot_orders: tuple[str, ...] = (),
 ):
     tools = [
         search_knowledge_base,
         build_check_dict_type_tool(authorization, tenant_id),
-        *build_fulfillment_tools(authorization, tenant_id),
-        build_order_quantity_tool(authorization, tenant_id, conversation_id),
+        *build_fulfillment_tools(authorization, tenant_id, order_numbers=screenshot_orders),
     ]
-    return create_react_agent(get_chat(), tools, prompt=f"{SYSTEM_PROMPT}\n\n{fulfillment_instructions()}")
+    prompt = f"{SYSTEM_PROMPT}\n\n{fulfillment_instructions()}"
+    if screenshot_orders:
+        prompt += (
+            "\nThis turn is a read-only screenshot query. The only ERP-verified order numbers "
+            f"from the screenshots are: {', '.join(screenshot_orders)}. "
+            "For this turn, limit order lookups to these numbers, use the existing fulfillment rules, "
+            "and use all of these orders when the user asks to check them together. "
+            "If asked to change data, say screenshots only support queries."
+        )
+    else:
+        tools.append(build_order_quantity_tool(authorization, tenant_id, conversation_id))
+    return create_react_agent(get_chat(), tools, prompt=prompt)
 
 
 # 内置网页的 /agent 接口和命令行共用，等待完整回答后一次返回。
@@ -123,13 +134,14 @@ def stream_agent(
     *,
     history: list[tuple[str, str]] | None = None,
     conversation_id: int | None = None,
+    screenshot_orders: tuple[str, ...] = (),
 ):
     """Yield the final model answer as it is generated, for an SSE endpoint."""
-    confirmed = confirm_order_quantity_change(question, authorization, tenant_id, conversation_id)
+    confirmed = None if screenshot_orders else confirm_order_quantity_change(question, authorization, tenant_id, conversation_id)
     if confirmed is not None:
         yield confirmed
         return
-    agent = _build_agent(authorization, tenant_id, conversation_id)
+    agent = _build_agent(authorization, tenant_id, conversation_id, screenshot_orders)
     messages = [*(history or []), ("user", question)]
     for chunk, _metadata in agent.stream({"messages": messages}, stream_mode="messages"):
         if isinstance(chunk, AIMessageChunk):

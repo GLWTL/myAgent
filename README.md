@@ -9,6 +9,7 @@ myAgent 是一个 ERP 对话助手，可查询销售订单、核对仓库库存�
 | 功能 | 示例 |
 | --- | --- |
 | 查销售订单 | 「有哪些销售订单？」分页列出订单，同一订单里的重复商品名合并展示 |
+| 截图查订单 | 上传一张或两张 ERP 截图，识别订单号后查明细或批量核对库存 |
 | 查订单明细 | 「查 DEMO-SO-002 的明细」查看商品、订购量和出库进度 |
 | 批量核查库存 | 「全部订单都够发吗？」按商品汇总多张订单的待出库量，同一份库存只计算一次 |
 | 查备用仓补缺 | 主仓缺货时先询问，收到确认后再查备用仓，估算补缺后是否仍有缺口 |
@@ -41,6 +42,7 @@ ERP 查询和修改沿用当前账号的登录身份与租户权限。库存核�
 | `src/chat_agent.py` | LangGraph 会话、工具注册和回复生成 |
 | `src/model_config.py` | 聊天模型与向量模型配置 |
 | `src/knowledge_base.py` | Markdown 知识库导入和 Milvus 检索 |
+| `src/order_screenshot.py` | 用 PaddleOCR 提取单号，并通过 ERP 接口核验 |
 | `src/erp_tools.py` | ERP 订单列表、明细和仓库库存查询 |
 | `src/erp_fulfillment_skill.py` | 履约查询协调和 Skill 加载 |
 | `src/erp_order_quantity.py` | 订购量预览、确认以及调用 Java 修改接口 |
@@ -75,6 +77,18 @@ python -m uvicorn src.app:app --host 127.0.0.1 --port 8000
 ```
 
 访问 [健康检查](http://127.0.0.1:8000/health) 确认服务启动。修改手册后，重新执行导入命令更新 Milvus。
+
+## 订单截图查询
+
+在 Python 环境中额外安装 OCR 依赖。
+
+```bash
+python -m pip install -r requirements-ocr.txt
+```
+
+使用包含截图接口的 Java 后端和 Vue 聊天页。点击输入框旁的图片按钮，选择 1 至 2 张 PNG 或 JPEG 截图，每张不超过 2 MB。可以只发截图查看订单，也可以附问「这些订单一起发，库存够吗？」。
+
+PaddleOCR 在 Python 服务端运行，首次识别会下载模型文件。识别支持演示订单号 `DEMO-SO-002` 和芋道生成的 `XSDD` 销售订单号。只有核验通过的订单号会交给聊天模型。配套 Java 后端会在问答完成后把截图保存到会话记录，供当前用户重新打开会话时查看。已有 Java 数据库可再次执行 [会话建表 SQL](https://github.com/GLWTL/ruoyi-vue-pro/blob/myagent-erp/sql/mysql/langchain-chat-memory.sql) 补齐截图附表。
 
 ## 项目来源
 

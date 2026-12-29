@@ -2,7 +2,7 @@
 import json
 import logging
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 import os
 
 from fastapi import FastAPI, Request
@@ -11,6 +11,8 @@ from pydantic import BaseModel, Field
 
 from .knowledge_base import answer_from_knowledge_base
 from .chat_agent import run_agent, stream_agent
+from .erp_order_quantity import confirm_order_quantity_change
+from .order_screenshot import MAX_ENCODED_LENGTH, OrderScreenshotError, verify_screenshot_orders
 
 app = FastAPI(title="myAgent", version="0.1.0")  #创建 FastAPI 服务实例，名字 myAgent；`app =`：把这个服务实例赋值给变量 `app`，后面所有 `@app.post`、`@app.get` 都是挂载在这个 app 上
 WEB_DIR = Path(__file__).resolve().parent.parent / "static"  # 内置聊天页 static/index.html 所在的目录。
@@ -31,6 +33,7 @@ class HistoryMessage(BaseModel):
 class AgentChatRequest(BaseModel):
     content: str
     history: list[HistoryMessage] = Field(default_factory=list, max_length=6)
+    images: list[Annotated[str, Field(max_length=MAX_ENCODED_LENGTH)]] = Field(default_factory=list, max_length=2)
     conversationId: int | None = None  #这个字段可以不传、可以是 null，如果请求里不带这个字段，就自动赋值为 None
 
 
@@ -101,8 +104,35 @@ def stream_chat(q: AgentChatRequest, request: Request):
 
     def events():
         try:
+            orders = ()
+            if q.images:
+                # Starting a screenshot query discards an older, unconfirmed write.
+                confirm_order_quantity_change("取消", authorization, tenant_id, q.conversationId)
+                yield _sse_event({"type": "progress"})
+                try:
+                    orders = verify_screenshot_orders(q.images, authorization, tenant_id)
+                except OrderScreenshotError as error:
+                    yield _sse_event({"type": "delta", "content": str(error)})
+                    yield _sse_event({"type": "done", "conversationId": q.conversationId})
+                    return
+                except ImportError:
+                    yield _sse_event({"type": "error", "message": "服务端尚未安装订单截图识别组件。"})
+                    return
+                except Exception:
+                    logger.exception("Order screenshot recognition failed")
+                    yield _sse_event({"type": "error", "message": "订单截图识别失败，请检查 OCR 服务或手动输入单号。"})
+                    return
+                verified = "、".join(orders)
+                yield _sse_event({"type": "delta", "content": f"已核验截图中的订单：{verified}。\n\n"})
+                if len(orders) > 1 and not any(
+                    word in q.content for word in ("一起", "全部", "所有", "分别", "都", "这几", "这些")
+                ) and not any(number in q.content.upper() for number in orders):
+                    yield _sse_event({"type": "delta", "content": "你想查哪张订单，还是一起核对这些订单？"})
+                    yield _sse_event({"type": "done", "conversationId": q.conversationId})
+                    return
             contents = stream_agent(
-                q.content, authorization, tenant_id, history=history, conversation_id=q.conversationId
+                q.content, authorization, tenant_id, history=history,
+                conversation_id=q.conversationId, screenshot_orders=orders
             )
             for content in contents:
                 yield _sse_event({"type": "delta", "content": content})#增量内容，一段段吐出信息
