@@ -5,11 +5,10 @@ import pathlib
 from functools import lru_cache
 from hashlib import sha256
 
-from langchain_core.prompts import ChatPromptTemplate
 from langchain_milvus import Milvus
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-from .model_config import get_chat, get_embeddings, to_text
+from .model_config import get_embeddings
 
 DATA_DIR = pathlib.Path(__file__).resolve().parent.parent / "data"  #定位到项目里的 `data` 文件夹，用来放 md 知识库文件
 # Keep the chunk IDs of the handbook published under its original filename.
@@ -60,7 +59,7 @@ def ingest_knowledge_base():  #知识库初始化 / 更新的流程，后续如�
     return len(docs)
 
 
-# 共用检索器，由 Agent 的知识库工具和内置网页的 /rag 调用。
+# Agent 的知识库工具使用此检索器。
 @lru_cache(maxsize=1)#只存一份，避免反复创建检索器
 def build_retriever(k: int = 4):#取出相似度最高的 4 个片段。
     store = _milvus_store()
@@ -69,38 +68,8 @@ def build_retriever(k: int = 4):#取出相似度最高的 4 个片段。
     return store.as_retriever(search_kwargs={"k": k})
 
 
-# 内置聊天页的 /rag 接口使用这一模板，根据检索结果生成带来源的回答。
-PROMPT = ChatPromptTemplate.from_messages(
-    [
-        (
-            "system",
-            "You are myAgent, a helpful work assistant. Answer the question "
-            "using ONLY the provided context. If the answer is not in the context, say you "
-            "don't know. Cite the source filename(s) you used. Reply in Simplified Chinese "
-            "by default, unless the user explicitly asks for another language.\n\nContext:\n{context}",
-        ),
-        ("human", "{question}"),
-    ]
-)
-
-
-# 内置网页的 /rag 接口和知识库命令行共用，检索后生成整段回答。
-def answer_from_knowledge_base(question: str) -> str:
-    retriever = build_retriever()
-    docs = retriever.invoke(question)
-    context = "\n\n".join(f"[{d.metadata.get('source')}]\n{d.page_content}" for d in docs)
-    chain = PROMPT | get_chat()
-    return to_text(chain.invoke({"context": context, "question": question}).content)
-
-
-# 命令行入口，支持 --ingest 导入文档，也支持直接输入问题。
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Import or query the ERP knowledge base.")
-    parser.add_argument("--ingest", action="store_true", help="Import Markdown chunks into Milvus.")
-    parser.add_argument("question", nargs="*")
-    args = parser.parse_args()
-    if args.ingest:
-        print(f"Imported {ingest_knowledge_base()} chunks into Milvus.")
-    else:
-        question = " ".join(args.question) or "ERP 中如何估算订单缺货量？"
-        print(answer_from_knowledge_base(question))
+    parser = argparse.ArgumentParser(description="Import the ERP knowledge base.")
+    parser.add_argument("--ingest", action="store_true", required=True, help="Import Markdown chunks into Milvus.")
+    parser.parse_args()
+    print(f"Imported {ingest_knowledge_base()} chunks into Milvus.")
